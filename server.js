@@ -1522,6 +1522,89 @@ app.post("/api/analyze", async (req, res) => {
   }
 });
 
+// ---- แอป "1%" : สร้างบทเรียนจิ๋ว + แบบทดสอบรายวัน (หน้า /onepercent.html) ----
+const ONE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["concept", "questions"],
+  properties: {
+    concept: {
+      type: "object",
+      additionalProperties: false,
+      required: ["title", "explain", "example"],
+      properties: {
+        title: { type: "string" },
+        explain: { type: "string" },
+        example: { type: "string" },
+      },
+    },
+    questions: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["q", "choices", "answer", "why"],
+        properties: {
+          q: { type: "string" },
+          choices: { type: "array", items: { type: "string" } },
+          answer: { type: "integer" },
+          why: { type: "string" },
+        },
+      },
+    },
+  },
+};
+
+app.post("/api/one/lesson", async (req, res) => {
+  if (!anthropic)
+    return res.status(503).json({ error: "ยังไม่ได้ตั้งค่า ANTHROPIC_API_KEY บนเซิร์ฟเวอร์" });
+  const { topic = "", level = 1, recent = [] } = req.body || {};
+  const t = String(topic).slice(0, 120).trim();
+  const lv = Math.min(10, Math.max(1, Math.round(Number(level) || 1)));
+  const seen = (Array.isArray(recent) ? recent : [])
+    .map((x) => String(x).slice(0, 80))
+    .slice(-15);
+  if (!t) return res.status(400).json({ error: "ไม่มีหัวข้อ" });
+
+  const system =
+    "คุณเป็นโค้ชที่ช่วยให้ผู้เรียนเก่งขึ้นวันละ 1% ตอบเป็นภาษาไทยทั้งหมด " +
+    "สร้างบทเรียนจิ๋ว 1 แนวคิด (อ่านจบใน 2 นาที) + คำถามปรนัย 5 ข้อ ข้อละ 4 ตัวเลือก " +
+    "ระดับความยาก 1 = มือใหม่สุด, 10 = ระดับผู้เชี่ยวชาญ ให้ตรงระดับที่ขอ " +
+    "คำถามข้อ 1-3 ทดสอบแนวคิดของวันนี้ ข้อ 4-5 ให้นำไปใช้กับสถานการณ์จริง " +
+    "answer คือ index ของตัวเลือกที่ถูก (0-3) สลับตำแหน่งคำตอบที่ถูกให้หลากหลาย " +
+    "why อธิบายสั้นๆ 1-2 ประโยคว่าทำไมข้อนั้นถูก ข้อเท็จจริงต้องถูกต้อง ถ้าไม่แน่ใจให้เลือกแนวคิดอื่น";
+  const user =
+    `หัวข้อ: ${t}\nระดับ: ${lv}/10\n` +
+    (seen.length ? `แนวคิดที่เรียนไปแล้ว (ห้ามซ้ำ): ${seen.join(", ")}\n` : "") +
+    "สร้างบทเรียนของวันนี้";
+
+  try {
+    const msg = await anthropic.beta.messages.create({
+      model: "claude-opus-5-5",
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "low", format: { type: "json_schema", schema: ONE_SCHEMA } },
+      system,
+      messages: [{ role: "user", content: user }],
+    });
+    if (msg.stop_reason === "refusal")
+      return res.status(422).json({ error: "AI ปฏิเสธหัวข้อนี้ ลองสุ่มเรื่องใหม่" });
+    const text = msg.content.find((b) => b.type === "text")?.text || "";
+    const data = JSON.parse(text);
+    data.questions = (data.questions || []).filter(
+      (q) =>
+        q && Array.isArray(q.choices) && q.choices.length >= 2 &&
+        Number.isInteger(q.answer) && q.answer >= 0 && q.answer < q.choices.length
+    );
+    if (!data.concept || !data.questions.length)
+      return res.status(502).json({ error: "AI ส่งบทเรียนไม่ครบ ลองใหม่อีกครั้ง" });
+    res.json({ topic: t, level: lv, ...data });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`✅ CryptoDash รันที่ http://localhost:${PORT}`);
   console.log(

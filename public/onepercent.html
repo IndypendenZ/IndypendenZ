@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>1% · เก่งขึ้นวันละนิด</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #0e1117; --card: #171c26; --ink: #e8ebf0; --soft: #aeb6c2; --muted: #727c8b;
+        --line: #262d39; --accent: #e2683f; --green: #35c184; --red: #ef5b52; --gold: #f2c14e;
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.6;
+        font-family: "IBM Plex Sans Thai", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+      .wrap { max-width: 720px; margin: 0 auto; padding: 22px 18px 60px; }
+      a.back { color: var(--soft); text-decoration: none; font-size: 14px; }
+      .mono { font-family: "Space Mono", monospace; }
+      h1 { margin: 14px 0 2px; font-size: 30px; }
+      .sub { color: var(--soft); margin: 0 0 18px; }
+      .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 14px; }
+      .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+      .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+      .stat .k { color: var(--muted); font-size: 12px; }
+      .stat .v { font-family: "Space Mono", monospace; font-size: 24px; font-weight: 700; }
+      .stat .n { font-size: 12px; color: var(--soft); }
+      .up { color: var(--green); } .down { color: var(--red); }
+      .topic { display: flex; gap: 14px; align-items: center; }
+      .topic .emo { font-size: 44px; }
+      .topic .name { font-size: 20px; font-weight: 700; }
+      .lvl { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--gold); }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 14px; }
+      button { font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line); background: #202736; color: var(--ink); padding: 10px 16px; }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+      button:disabled { opacity: .5; cursor: default; }
+      .choices { display: grid; gap: 8px; margin-top: 12px; }
+      .choice { text-align: left; padding: 12px 14px; }
+      .choice.right { border-color: var(--green); background: rgba(53,193,132,.15); }
+      .choice.wrong { border-color: var(--red); background: rgba(239,91,82,.15); }
+      .why { margin-top: 12px; padding: 10px 12px; border-left: 3px solid var(--gold); background: #1c2230; border-radius: 6px; color: var(--soft); }
+      .tag { font-size: 12px; color: var(--muted); letter-spacing: .05em; }
+      .bar { height: 6px; background: var(--line); border-radius: 9px; overflow: hidden; margin: 6px 0 14px; }
+      .bar > i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+      .levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+      .lv-item { font-size: 13px; color: var(--soft); padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
+      .lv-item b { color: var(--ink); }
+      .err { color: var(--red); }
+      textarea { width: 100%; min-height: 70px; background: #11151d; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit; }
+      .hist { font-size: 13px; color: var(--soft); }
+      .hist div { padding: 4px 0; border-bottom: 1px dashed var(--line); }
+      svg text { fill: var(--muted); font-size: 10px; font-family: "Space Mono", monospace; }
+      .spin { display: inline-block; animation: sp 1s linear infinite; } @keyframes sp { to { transform: rotate(360deg); } }
+      .hidden { display: none !important; }
+      @media (max-width: 480px) { .stat .v { font-size: 19px; } h1 { font-size: 25px; } }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <a class="back" href="/">← กลับแดชบอร์ด</a>
+      <h1>1% <span style="color:var(--accent)">·</span> เก่งขึ้นวันละนิด</h1>
+      <p class="sub">วันละ 10 นาที · สุ่มเรื่องใหม่ทุกวัน · ความยากปรับตามคุณ · 1.01<sup>365</sup> ≈ 37.8 เท่า</p>
+
+      <!-- หน้าหลัก -->
+      <section id="home">
+        <div class="stats">
+          <div class="stat"><div class="k">ดัชนีความเก่ง</div><div class="v" id="s-index">100.0</div><div class="n" id="s-target">เป้า 100.0</div></div>
+          <div class="stat"><div class="k">ทำต่อเนื่อง</div><div class="v" id="s-streak">0</div><div class="n">วัน 🔥</div></div>
+          <div class="stat"><div class="k">รอทบทวน</div><div class="v" id="s-due">0</div><div class="n">ข้อ (วันนี้)</div></div>
+        </div>
+
+        <div class="card" style="margin-top:14px">
+          <div class="tag">เรื่องของวันนี้ (สุ่ม)</div>
+          <div class="topic" style="margin-top:6px">
+            <div class="emo" id="t-emo">🎲</div>
+            <div>
+              <div class="name" id="t-name">—</div>
+              <div style="color:var(--soft);font-size:14px" id="t-desc"></div>
+              <span class="lvl" id="t-lvl">ระดับ 1</span>
+            </div>
+          </div>
+          <div class="row">
+            <button class="primary" id="btn-start">เริ่มฝึกวันนี้ →</button>
+            <button id="btn-reroll" title="สุ่มเรื่องใหม่">🎲 สุ่มใหม่</button>
+          </div>
+          <p id="done-note" class="hidden" style="color:var(--green);margin:12px 0 0">✓ วันนี้ทำแล้ว ดัชนีนับไปแล้ว ฝึกเพิ่มได้ แต่จะไม่นับคะแนนซ้ำ</p>
+          <p id="home-err" class="err"></p>
+        </div>
+
+        <div class="card">
+          <div class="tag">ดัชนีความเก่ง vs เส้นเป้าหมาย 1%/วัน</div>
+          <div id="chart"></div>
+        </div>
+
+        <div class="card">
+          <div class="tag" style="margin-bottom:8px">ระดับแต่ละเรื่อง</div>
+          <div class="levels" id="levels"></div>
+        </div>
+
+        <div class="card">
+          <div class="tag" style="margin-bottom:6px">บันทึกการเรียนรู้</div>
+          <div class="hist" id="hist"></div>
+          <div class="row"><button id="btn-reset" style="font-size:12px;padding:6px 10px">ล้างข้อมูลทั้งหมด</button></div>
+        </div>
+      </section>
+
+      <!-- ระหว่างฝึก -->
+      <section id="session" class="hidden">
+        <div class="tag" id="q-step">—</div>
+        <div class="bar"><i id="q-bar" style="width:0%"></i></div>
+        <div class="card" id="stage"></div>
+      </section>
+    </div>
+    <script src="/onepercent.js"></script>
+  </body>
+</html>
