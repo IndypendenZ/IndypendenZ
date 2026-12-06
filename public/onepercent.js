@@ -5,7 +5,6 @@ const TOPICS = [
   { id: "trading", emo: "📈", name: "อ่านกราฟ & เทรด", desc: "แท่งเทียน แนวรับแนวต้าน อินดิเคเตอร์ การจัดการความเสี่ยง" },
   { id: "invest", emo: "💰", name: "การเงิน & ลงทุน", desc: "ดอกเบี้ยทบต้น การกระจายความเสี่ยง งบการเงิน ภาษี" },
   { id: "english", emo: "🇬🇧", name: "ภาษาอังกฤษ", desc: "คำศัพท์ สำนวน ไวยากรณ์ที่ใช้จริง" },
-  { id: "coding", emo: "💻", name: "เขียนโปรแกรม", desc: "JavaScript/Python แนวคิดพื้นฐานถึงขั้นสูง" },
   { id: "psych", emo: "🧠", name: "จิตวิทยา & อคติทางความคิด", desc: "bias การตัดสินใจ พฤติกรรมมนุษย์" },
   { id: "logic", emo: "🧩", name: "ตรรกะ & การคิดเชิงวิพากษ์", desc: "เหตุผลวิบัติ การโต้แย้ง ความน่าจะเป็น" },
   { id: "math", emo: "🔢", name: "คณิตคิดเร็ว & สถิติ", desc: "คิดในใจ เปอร์เซ็นต์ สถิติในชีวิตจริง" },
@@ -51,7 +50,8 @@ function pickTopic(exclude) {
   return pool[0].t.id;
 }
 function ensureToday() {
-  if (!S.today || S.today.date !== ymd()) { S.today = { date: ymd(), topic: pickTopic(), rerolls: 0 }; save(); }
+  const valid = S.today && TOPICS.some((t) => t.id === S.today.topic);
+  if (!valid || S.today.date !== ymd()) { S.today = { date: ymd(), topic: pickTopic(), rerolls: 0 }; save(); }
 }
 const dueReviews = () => S.reviews.filter((r) => r.due <= ymd());
 const doneToday = () => S.lastDate === ymd();
