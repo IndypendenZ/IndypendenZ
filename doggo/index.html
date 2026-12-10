@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>น้องหมาวิ่งในจอ</title>
+<meta name="claude:search" content="A cozy desktop pet page where a golden retriever runs, walks, sits and sleeps across a dusk-pink bedroom wallpaper above a dock. Click the floor to throw a ball and the dog fetches it, click the dog to pet it, or switch on chase mode so it follows the cursor. Works like a virtual pet or desktop buddy, with a fullscreen button.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Mitr:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: warm, playful, cosy — a little pet living on your screen
+   IDEA: a laptop desktop at dusk; the wallpaper is a bedroom and the dog lives on its floor
+   PICTURE: full-bleed sunset bedroom with window, shelves, fairy lights, dog bed and a dock
+   COLOUR and TYPE: dusk pink #e9a2a4 / plum #3b2238 / honey dog #d99a4e, accent red collar; Mitr
+   LAYOUT: the scene fills the screen; a small glass control bar floats top-left */
+:root{color-scheme:dark;--ink:#fff7f2;--plum:#2c1a2b;--glass:rgba(44,26,43,.55)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--plum);color:var(--ink);font:16px/1.4 Mitr,system-ui,sans-serif}
+#stage{position:fixed;inset:0;overflow:hidden;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+#bg{position:absolute;inset:0;width:100%;height:100%}
+.bar{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;z-index:5;pointer-events:none}
+.bar>*{pointer-events:auto}
+.bar h1{font-size:17px;font-weight:600;margin:0 8px 0 4px;text-shadow:0 1px 6px #0008}
+.bar button{font:inherit;font-size:15px;color:var(--ink);background:var(--glass);border:1px solid #fff3;border-radius:999px;min-height:44px;padding:0 16px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);cursor:pointer}
+.bar button[aria-pressed=true]{background:#e9a2a4;color:#2c1a2b;border-color:#e9a2a4}
+.bar button:focus-visible{outline:3px solid #ffd27a;outline-offset:2px}
+.hint{position:absolute;left:50%;transform:translateX(-50%);bottom:120px;z-index:4;background:var(--glass);padding:8px 16px;border-radius:999px;font-size:14px;backdrop-filter:blur(10px);transition:opacity .6s;pointer-events:none;white-space:nowrap}
+.dock{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;gap:10px;padding:10px 14px;border-radius:22px;background:rgba(255,240,240,.22);border:1px solid #fff4;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);z-index:2}
+.dock i{display:block;width:clamp(30px,6vw,48px);aspect-ratio:1;border-radius:24%;box-shadow:inset 0 -6px 10px #0002,0 3px 8px #0003}
+#dog,#ball{position:absolute;left:0;top:0;will-change:transform;z-index:3;pointer-events:none}
+#dog{width:150px;height:112px;margin:-104px 0 0 -75px}
+#dog svg{width:100%;height:100%;overflow:visible}
+#ball{width:22px;height:22px;margin:-22px 0 0 -11px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff9b0,#d7e03a 45%,#8a9a10);box-shadow:0 6px 4px -3px #0004;display:none}
+.shadow{fill:#0004}
+.leg{transform-box:fill-box;transform-origin:50% 8%}
+.run .la,.walk .la{animation:sw var(--lp,.32s) ease-in-out infinite}
+.run .lb,.walk .lb{animation:sw var(--lp,.32s) ease-in-out infinite reverse}
+@keyframes sw{0%,100%{transform:rotate(32deg)}50%{transform:rotate(-32deg)}}
+.run #bod,.walk #bod{animation:bob calc(var(--lp,.32s)/2) ease-in-out infinite alternate}
+@keyframes bob{to{transform:translateY(-3px)}}
+#tail{transform-box:fill-box;transform-origin:100% 100%;animation:wag .5s ease-in-out infinite alternate}
+.happy #tail{animation-duration:.14s}
+.sleep #tail{animation:none;transform:rotate(60deg)}
+@keyframes wag{from{transform:rotate(-18deg)}to{transform:rotate(22deg)}}
+#rear,#front,#headg{transition:transform .35s ease}
+.sit #rear{transform:translate(4px,10px)}
+.sit .back{transform:scaleY(.35)}
+.sit #torso{transform:rotate(-20deg);transform-origin:40px 55px;transform-box:view-box}
+.sit #headg{transform:translate(-6px,-12px)}
+.sit #front{transform:translate(-6px,0)}
+#torso{transition:transform .35s ease}
+.sleep #torso,.sleep #rear,.sleep #front{transform:translateY(14px)}
+.sleep .leg{transform:rotate(80deg)}
+.sleep #headg{transform:translate(0,24px) rotate(8deg)}
+.eye-c{display:none}.sleep .eye-o{display:none}.sleep .eye-c{display:inline}
+.fx{position:absolute;z-index:4;pointer-events:none;font-size:22px;font-weight:600;animation:up 1.4s ease-out forwards;color:#ff7a95;text-shadow:0 1px 4px #0006}
+.fx.z{color:#dfe7ff;font-size:18px}
+@keyframes up{from{opacity:0;transform:translateY(0) scale(.6)}20%{opacity:1}to{opacity:0;transform:translateY(-70px) scale(1.1)}}
+@media(max-width:600px){#dog{width:112px;height:84px;margin:-78px 0 0 -56px}.bar h1{width:100%}.hint{bottom:96px;font-size:13px}}
+@media(prefers-reduced-motion:reduce){#tail{animation:none}.fx{animation-duration:.01s}}
+</style>
+</head>
+<body>
+<div id="stage" aria-label="ฉากห้องนอน มีน้องหมาวิ่งเล่น">
+<svg id="bg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+ <defs>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5b3b72"/><stop offset=".45" stop-color="#d77c93"/><stop offset=".8" stop-color="#f6b48a"/><stop offset="1" stop-color="#ffd8a0"/></linearGradient>
+  <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f3f55"/><stop offset="1" stop-color="#b9707a"/></linearGradient>
+  <linearGradient id="floor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8a4f55"/><stop offset="1" stop-color="#4a2a33"/></linearGradient>
+  <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd9a8" stop-opacity=".55"/><stop offset="1" stop-color="#ffd9a8" stop-opacity="0"/></radialGradient>
+  <radialGradient id="bedg" cx=".5" cy=".4" r=".6"><stop offset="0" stop-color="#f1b9b6"/><stop offset="1" stop-color="#b9727a"/></radialGradient>
+ </defs>
+ <rect width="1600" height="1000" fill="url(#wall)"/>
+ <g transform="translate(560 90)">
+  <rect width="520" height="420" rx="8" fill="url(#sky)"/>
+  <circle cx="300" cy="330" r="60" fill="#ffe2b0" opacity=".9"/>
+  <path d="M0 360 Q80 320 160 350 T330 340 T520 330 V420 H0Z" fill="#6b3a5a" opacity=".85"/>
+  <path d="M0 390 Q120 360 240 385 T520 375 V420 H0Z" fill="#40223e"/>
+  <path d="M260 0V420M0 210H520" stroke="#f4d6c8" stroke-width="12"/>
+  <rect width="520" height="420" rx="8" fill="none" stroke="#f4d6c8" stroke-width="16"/>
+ </g>
+ <path d="M520 70 q-30 40 -10 110 q20 60 -10 120" stroke="#3f5a3a" stroke-width="5" fill="none"/>
+ <g fill="#5e7d4f"><ellipse cx="512" cy="120" rx="14" ry="7"/><ellipse cx="502" cy="190" rx="14" ry="7"/><ellipse cx="510" cy="260" rx="14" ry="7"/></g>
+ <path d="M80 60 Q400 120 560 80" stroke="#3a2533" stroke-width="2" fill="none"/>
+ <g fill="#ffe8a8" id="lights"></g>
+ <g transform="translate(1160 200)">
+  <rect width="340" height="14" fill="#f0d2c8"/><rect y="150" width="340" height="14" fill="#f0d2c8"/>
+  <g fill="#7e3f52"><rect x="20" y="-74" width="22" height="74"/><rect x="46" y="-62" width="18" height="62" fill="#c98a6a"/><rect x="68" y="-80" width="26" height="80" fill="#4b2a44"/><rect x="98" y="-58" width="20" height="58" fill="#e6b7a3"/></g>
+  <rect x="200" y="-90" width="90" height="90" fill="#f4e6dc"/><rect x="210" y="-80" width="70" height="70" fill="#c77c8a"/>
+  <g fill="#4b2a44"><rect x="40" y="76" width="24" height="74"/><rect x="68" y="88" width="20" height="62" fill="#e6b7a3"/><rect x="230" y="84" width="22" height="66" fill="#7e3f52"/></g>
+  <circle cx="150" cy="116" r="20" fill="#5e7d4f"/><rect x="138" y="124" width="24" height="26" fill="#c98a6a"/>
+ </g>
+ <g transform="translate(120 330)"><rect x="40" width="16" height="200" fill="#3a2533"/><path d="M0 0 h96 l-20 -70 h-56z" fill="#ffe6bf"/><ellipse cx="48" cy="0" rx="140" ry="90" fill="url(#glow)"/></g>
+ <rect y="660" width="1600" height="340" fill="url(#floor)"/>
+ <path d="M0 660 H1600" stroke="#f0c4b4" stroke-opacity=".35" stroke-width="4"/>
+ <ellipse cx="800" cy="820" rx="620" ry="90" fill="#c7858c" opacity=".35"/>
+ <g transform="translate(1180 700)"><ellipse cx="0" cy="40" rx="150" ry="36" fill="#0003"/><ellipse cx="0" cy="20" rx="140" ry="46" fill="url(#bedg)"/><ellipse cx="0" cy="12" rx="104" ry="28" fill="#a75f6a"/><ellipse cx="0" cy="10" rx="92" ry="22" fill="#e7aeb0"/></g>
+ <g transform="translate(1440 640)"><rect x="-6" y="-120" width="12" height="120" fill="#3a2533"/><circle cy="-150" r="44" fill="#a3354f"/><circle cx="-26" cy="-130" r="30" fill="#c24b64"/><circle cx="24" cy="-172" r="26" fill="#87263f"/></g>
+</svg>
+
+<div class="bar" role="toolbar" aria-label="ควบคุมน้องหมา">
+ <h1>น้องหมาวิ่งในจอ</h1>
+ <button id="bPlay" aria-pressed="true">วิ่งเล่น</button>
+ <button id="bChase" aria-pressed="false">ตามเมาส์</button>
+ <button id="bSit">นั่ง</button>
+ <button id="bSleep">นอน</button>
+ <button id="bFull">เต็มจอ</button>
+</div>
+<div class="hint" id="hint">แตะพื้นเพื่อโยนลูกบอล · แตะน้องเพื่อลูบหัว</div>
+
+<div id="ball"></div>
+<div id="dog" class="walk">
+<svg viewBox="0 0 120 90" aria-hidden="true">
+ <ellipse class="shadow" cx="58" cy="86" rx="40" ry="5"/>
+ <g id="dflip">
+ <g id="rear">
+  <g class="leg la back"><rect x="30" y="52" width="9" height="34" rx="4.5" fill="#c4843f"/></g>
+  <g class="leg lb back"><rect x="39" y="52" width="9" height="34" rx="4.5" fill="#d99a4e"/></g>
+ </g>
+ <g id="front">
+  <g class="leg lb"><rect x="74" y="52" width="9" height="34" rx="4.5" fill="#c4843f"/></g>
+  <g class="leg la"><rect x="83" y="52" width="9" height="34" rx="4.5" fill="#d99a4e"/></g>
+ </g>
+ <g id="bod"><g id="torso">
+  <path id="tail" d="M28 46 C14 44 8 34 6 24 C12 30 18 36 30 40Z" fill="#c4843f"/>
+  <ellipse cx="58" cy="50" rx="34" ry="17" fill="#d99a4e"/>
+  <ellipse cx="62" cy="44" rx="26" ry="8" fill="#e8b76f" opacity=".7"/>
+  <path d="M78 46 q10 14 2 22 q-6 -2 -10 -10z" fill="#f0c98a"/>
+ </g>
+ <g id="headg">
+  <path d="M80 44 L88 24 L100 30 L92 50Z" fill="#d99a4e"/>
+  <rect x="80" y="40" width="14" height="5" rx="2" fill="#d63a4a" transform="rotate(-62 87 42)"/>
+  <circle cx="96" cy="28" r="14" fill="#e0a65a"/>
+  <ellipse cx="107" cy="34" rx="10" ry="7" fill="#e8b76f"/>
+  <ellipse cx="116" cy="31" rx="3.6" ry="3" fill="#2a1a1a"/>
+  <path d="M108 39 q4 3 8 0" stroke="#5a3020" stroke-width="1.4" fill="none"/>
+  <g class="eye-o"><circle cx="100" cy="24" r="2.4" fill="#2a1a1a"/><circle cx="100.8" cy="23.2" r=".8" fill="#fff"/></g>
+  <path class="eye-c" d="M97.5 25 q2.5 2 5 0" stroke="#2a1a1a" stroke-width="1.4" fill="none"/>
+  <path d="M86 18 C80 20 78 32 82 40 C88 40 90 30 90 22Z" fill="#b97834"/>
+ </g></g>
+ </g>
+</svg>
+</div>
+
+<nav class="dock" aria-hidden="true">
+ <i style="background:#7fb4ff"></i><i style="background:#ffb86b"></i><i style="background:#8ee08a"></i><i style="background:#f6e27a"></i><i style="background:#c9a0ff"></i><i style="background:#ff8fa3"></i><i style="background:#e9eef5"></i>
+</nav>
+</div>
+
+<script>
+{
+const stage=document.getElementById('stage'),dog=document.getElementById('dog'),flip=document.getElementById('dflip'),ballEl=document.getElementById('ball'),hint=document.getElementById('hint');
+const B={play:document.getElementById('bPlay'),chase:document.getElementById('bChase'),sit:document.getElementById('bSit'),sleep:document.getElementById('bSleep'),full:document.getElementById('bFull')};
+const lights=document.getElementById('lights');
+lights.innerHTML=Array.from({length:14},(_,i)=>{const x=80+i*34,y=60+Math.sin(i/13*Math.PI)*40+i*1.5;return `<circle cx="${x}" cy="${y}" r="5"><animate attributeName="opacity" values="1;.4;1" dur="${2+i%3}s" repeatCount="indefinite"/></circle>`}).join('');
+
+let W=innerWidth,H=innerHeight;
+const floorTop=()=>H*0.66, floorBot=()=>H-110;
+const d={x:W*0.3,y:H*0.82,face:1,state:'walk',tx:0,ty:0,timer:0,carry:false};
+const ball={on:false,x:0,y:0,held:false};
+let mode='play',ptr=null,last=performance.now();
+
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function pickTarget(){d.tx=rnd(60,W-60);d.ty=rnd(floorTop()+20,floorBot())}
+function setState(s,t){d.state=s;d.timer=t||0;dog.className=s+(dog.classList.contains('happy')?' happy':'');dog.style.setProperty('--lp',s==='run'?'.2s':'.36s')}
+function fx(txt,x,y,cls){const e=document.createElement('div');e.className='fx '+(cls||'');e.textContent=txt;e.style.left=x+'px';e.style.top=y+'px';stage.appendChild(e);setTimeout(()=>e.remove(),1500)}
+function happy(ms){dog.classList.add('happy');clearTimeout(happy.t);happy.t=setTimeout(()=>dog.classList.remove('happy'),ms)}
+function setMode(m){mode=m;B.play.setAttribute('aria-pressed',m==='play');B.chase.setAttribute('aria-pressed',m==='chase');if(m==='play'){pickTarget();setState('walk')}}
+pickTarget();setState('walk');
+
+function step(dt){
+ const sc=0.7+0.5*((d.y-floorTop())/Math.max(1,floorBot()-floorTop()));
+ if(mode==='chase'&&ptr){d.tx=ptr.x;d.ty=Math.min(floorBot(),Math.max(floorTop()+10,ptr.y))}
+ if(ball.on&&!ball.held){d.tx=ball.x;d.ty=ball.y}
+ const moving=d.state==='walk'||d.state==='run';
+ if(moving){
+  const dx=d.tx-d.x,dy=d.ty-d.y,dist=Math.hypot(dx,dy);
+  const sp=(d.state==='run'?260:80)*sc;
+  if(Math.abs(dx)>4)d.face=dx>0?1:-1;
+  if(dist<6){
+   if(ball.on&&!ball.held){ball.held=true;happy(1500);d.tx=W*0.5+rnd(-80,80);d.ty=rnd(floorTop()+40,floorBot());setState('run')}
+   else if(ball.held){ball.held=false;ball.on=false;ballEl.style.display='none';fx('♥',d.x,d.y-110*sc);happy(2000);setState('sit',2500)}
+   else if(mode==='chase'){setState('sit',0)}
+   else{const r=Math.random();if(r<.35)setState('sit',rnd(1500,3500));else if(r<.45)setState('sleep',rnd(5000,9000));else{pickTarget();setState(Math.random()<.4?'run':'walk')}}
+  }else{const k=Math.min(1,sp*dt/dist);d.x+=dx*k;d.y+=dy*k}
+ }else{
+  if(mode==='chase'&&ptr&&Math.hypot(d.tx-d.x,d.ty-d.y)>40){setState(Math.hypot(d.tx-d.x,d.ty-d.y)>220?'run':'walk')}
+  else if(d.timer>0){d.timer-=dt*1000;if(d.timer<=0&&mode==='play'){pickTarget();setState(Math.random()<.5?'run':'walk')}}
+  if(d.state==='sleep'&&Math.random()<dt*0.7)fx('z',d.x+d.face*30*sc,d.y-80*sc,'z');
+ }
+ dog.style.transform=`translate(${d.x}px,${d.y}px) scale(${sc})`;
+ dog.style.zIndex=3;
+ flip.setAttribute('transform',d.face<0?'translate(120 0) scale(-1 1)':'');
+ if(ball.on){
+  if(ball.held){ballEl.style.transform=`translate(${d.x+d.face*52*sc}px,${d.y-58*sc}px) scale(${sc})`}
+  else ballEl.style.transform=`translate(${ball.x}px,${ball.y}px) scale(${sc})`;
+ }
+}
+function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;step(dt);requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+
+function local(e){const r=stage.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+stage.addEventListener('pointermove',e=>{ptr=local(e)});
+stage.addEventListener('click',e=>{
+ if(e.target.closest('.bar'))return;
+ const p=local(e),sc=0.7+0.5*((d.y-floorTop())/Math.max(1,floorBot()-floorTop()));
+ hint.style.opacity=0;
+ if(Math.abs(p.x-d.x)<70*sc&&p.y<d.y+10&&p.y>d.y-110*sc){fx('♥',d.x,d.y-110*sc);fx('♥',d.x+20,d.y-90*sc);happy(2500);if(d.state!=='sleep')setState('sit',2500);else setState('sit',1500);return}
+ if(p.y<floorTop()-20||p.y>floorBot()+20)return;
+ ball.on=true;ball.held=false;ball.x=Math.max(30,Math.min(W-30,p.x));ball.y=Math.min(floorBot(),Math.max(floorTop()+10,p.y));
+ ballEl.style.display='block';if(mode==='chase')setMode('play');happy(1500);setState('run');
+});
+B.play.onclick=()=>setMode('play');
+B.chase.onclick=()=>{setMode(mode==='chase'?'play':'chase')};
+const noBall=()=>{ball.on=false;ball.held=false;ballEl.style.display='none'};
+B.sit.onclick=()=>{noBall();mode='play';B.chase.setAttribute('aria-pressed',false);B.play.setAttribute('aria-pressed',true);setState('sit',4000)};
+B.sleep.onclick=()=>{noBall();setState('sleep',10000)};
+B.full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch(err){B.full.textContent='เต็มจอไม่ได้ในหน้านี้'}};
+addEventListener('resize',()=>{W=innerWidth;H=innerHeight;d.x=Math.min(d.x,W-40);d.y=Math.min(Math.max(d.y,floorTop()),floorBot());pickTarget()});
+setTimeout(()=>hint.style.opacity=0,7000);
+}
+</script>
+</body>
+</html>
