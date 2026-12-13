@@ -1,0 +1,7 @@
+.env
+data_cache/
+state.json
+logs/
+conf/
+reports/*.csv
+__pycache__/

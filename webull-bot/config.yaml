@@ -1,0 +1,88 @@
+# ===================== ตั้งค่าบอท Webull Swing (TF Day) =====================
+# ค่าลับ (App Key / Secret / Account) ใส่ในไฟล์ .env เท่านั้น ห้ามใส่ที่นี่
+
+# หุ้นพื้นฐานดีมีอนาคตที่ให้บอทเฝ้า (ใช้ชื่อแบบ Yahoo เช่น BRK-B)
+watchlist:
+  - AAPL
+  - MSFT
+  - NVDA
+  - GOOGL
+  - AMZN
+  - META
+  - AVGO
+  - TSM
+  - ASML
+  - COST
+  - LLY
+  - V
+  - MA
+  - JPM
+  - BRK-B
+  - UNH
+  - ADBE
+  - ORCL
+  - NFLX
+  - ISRG
+  - NOW
+  - CRM
+  - TMO
+  - ABT
+
+# กฎกลยุทธ์ (ค่าที่ผ่านการทดสอบย้อนหลังแล้ว - ดู README ก่อนแก้)
+strategy:
+  rsi_len: 14
+  rsi_os: 30            # RSI ต่ำกว่านี้ = Oversold (ต้องเกิดในช่วงขาลงก่อน breakout)
+  rsi_ob: 70            # RSI สูงกว่านี้ = Overbought (ไม่เข้าซื้อไล่ราคา)
+  os_lookback: 60       # oversold ต้องเกิดภายในกี่แท่งก่อนหน้า
+  pivot_k: 5            # ขนาด swing high ที่ใช้ลากเส้นเทรนด์ขาลง
+  tl_max_span: 150      # เส้นเทรนด์ยาวสุดกี่แท่ง
+  tl_min_span: 10       # จุดยอด 2 จุดห่างกันอย่างน้อยกี่แท่ง
+  breakout_buf: 0.005   # ต้องปิดเหนือเส้น 0.5% ถึงนับว่า breakout
+  retest_tol: 0.03      # ย่อกลับมาใกล้ระดับ breakout ภายใน 3% = fall back
+  retest_fail: 0.03     # ปิดต่ำกว่าระดับ breakout เกิน 3% = breakout หลอก ยกเลิก
+  max_wait: 20          # รอ fall back ได้นานสุดกี่แท่งหลัง breakout
+  atr_len: 14
+  stop_atr_buf: 1.0     # stop แรก = low ต่ำสุดหลัง breakout - 1 ATR
+  max_init_risk: 0.15   # ถ้าระยะ stop แรกเกิน 15% ไม่เข้า
+  trail_pivot_k: 15     # ยก stop ตาม higher low ระดับ 15 แท่ง
+  pivot_buf_atr: 1.0    # stop ต่ำกว่า higher low 1 ATR
+  pivot_trail: true
+  trail_atr: 8.0        # chandelier stop กันเหนียว
+  trail_atr_ob: 8.0     # ลดค่านี้ถ้าอยากรัด stop ตอน RSI overbought (ทดสอบแล้วผลแย่ลง)
+  uptrend_line_exit: false
+  breakeven_r: 0.0
+  sma_filter: 200       # เข้าเฉพาะตอนราคาปิดเหนือ SMA200 (ย่อในขาขึ้นใหญ่)
+
+# การบริหารเงิน
+portfolio:
+  capital_usd: 10000        # เงินที่ให้บอทใช้ (ใช้คำนวณขนาดไม้)
+  use_broker_equity: false  # true = ใช้มูลค่าพอร์ตจริงจาก Webull แทน capital_usd
+  risk_per_trade: 0.02      # ยอมเสียต่อไม้ 2% ของเงิน (ถ้าโดน stop แรก)
+  max_position_pct: 0.15    # ไม้หนึ่งไม่เกิน 15% ของเงิน
+  max_positions: 10
+  max_gap: 0.03             # limit ซื้อ = ราคาปิดล่าสุด +3% (เปิด gap สูงกว่านี้ไม่ไล่)
+
+# ค่าที่ใช้จำลองใน backtest
+backtest:
+  initial_capital: 100000
+  fee_pct: 0.001
+  slippage_pct: 0.0005
+  benchmark: SPY
+
+# กรองพื้นฐานก่อนเข้าซื้อจริง (ข้อมูลงบล่าสุดจาก Yahoo)
+fundamentals:
+  enabled: true
+  on_error: allow           # allow = ดึงงบไม่ได้ก็ให้ผ่าน, block = ไม่เข้า
+  rules:
+    min_market_cap_b: 10
+    min_revenue_growth: 0.05
+    min_gross_margin: 0.30
+    min_operating_margin: 0.10
+    min_roe: 0.12
+    max_debt_to_equity: 200
+    require_positive_fcf: true
+
+webull:
+  region: us                # us / th / hk / jp / sg ... ตามประเทศที่เปิดบัญชี (คนไทยที่ใช้ Webull Thailand = th)
+  order_api: v3
+  allow_live: false         # ต้องเปลี่ยนเป็น true + สั่ง `run --live` ถึงจะส่งออเดอร์จริง

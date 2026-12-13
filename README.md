@@ -24,6 +24,13 @@
 
 ---
 
+## 🤖 Webull Swing Bot (โฟลเดอร์ `webull-bot/`)
+
+บอทเทรดหุ้น US อัตโนมัติผ่าน Webull OpenAPI (Python) — RSI Oversold/Overbought + Breakout เส้นเทรนด์ → Fall back → เข้า แล้วยก stop ตาม higher low จนหลุดเทรนด์
+พร้อม backtest แบบพอร์ตจริงย้อนหลังไกลสุดถึงปี 1962 · ดูวิธีใช้และผลทดสอบที่ [`webull-bot/README.md`](webull-bot/README.md)
+
+---
+
 ## วิธีติดตั้งและรัน
 
 ต้องมี **Node.js เวอร์ชัน 18 ขึ้นไป** ([ดาวน์โหลด](https://nodejs.org/))

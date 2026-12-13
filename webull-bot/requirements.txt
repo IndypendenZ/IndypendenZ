@@ -1,0 +1,6 @@
+pandas>=2.0
+numpy>=1.24
+PyYAML>=6.0
+requests>=2.31
+# SDK ทางการของ Webull (จำเป็นเฉพาะตอนส่งออเดอร์จริง)
+webull-openapi-python-sdk>=3.1
