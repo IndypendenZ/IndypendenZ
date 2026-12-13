@@ -193,6 +193,11 @@ def run(cfg: dict, live: bool = False, broker=None):
     slots = int(pf.get("max_positions", 10)) - len(st["positions"])
     if stale:
         slots = 0
+    now = datetime.now(ET)
+    if cfg.get("entry_time_guard", True) and dtime(9, 30) <= now.time() < dtime(16, 5) and now.weekday() < 5:
+        log("ตลาดเปิดอยู่ -> ไม่ส่งซื้อใหม่ (ส่งได้เฉพาะก่อนเปิดเพื่อให้ได้ราคาเปิดเหมือน backtest)")
+        slots = 0
+    done = set(st.setdefault("signals_done", []))
     cands = []
     for sym in watch:
         pr = prep.get(sym)
@@ -200,7 +205,7 @@ def run(cfg: dict, live: bool = False, broker=None):
             continue
         sig, stop0, info = sigs[sym]
         t = pr.n - 1
-        if sig[t]:
+        if sig[t] and f"{sym}:{pr.dates[t].date()}" not in done:
             mom = pr.c[t] / pr.c[max(0, t - 126)] - 1
             cands.append((mom, sym, t, float(stop0[t]), info.get(t, {})))
     cands.sort(reverse=True)
@@ -246,6 +251,7 @@ def run(cfg: dict, live: bool = False, broker=None):
             oid = _safe(f"ส่งซื้อ {sym}", broker.buy_limit, broker_symbol(sym), qty, limit)
             if oid is None:
                 continue
+        st["signals_done"] = (st["signals_done"] + [f"{sym}:{pr.dates[t].date()}"])[-500:]
         st["positions"][sym] = {"status": "pending_entry", "qty": qty, "signal_date": str(pr.dates[t].date()),
                                 "limit": limit, "stop0": round(stop0, 2), "stop": round(stop0, 2),
                                 "entry_order_id": oid, "stop_order_id": None, "entry_date": None, "entry_price": None}
