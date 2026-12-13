@@ -66,6 +66,8 @@ portfolio:
   max_position_pct: 0.15    # ไม้หนึ่งไม่เกิน 15% ของเงิน
   max_positions: 10
   max_gap: 0.03             # limit ซื้อ = ราคาปิดล่าสุด +3% (เปิด gap สูงกว่านี้ไม่ไล่)
+  fractional: false         # true = ซื้อเศษหุ้นได้ (จำเป็นถ้าเงินน้อย เช่น $100) - ทดสอบก่อนด้วย `python wb.py preview`
+  min_order_usd: 5          # ออเดอร์ที่เล็กกว่านี้ไม่ส่ง (เศษหุ้นมักมีขั้นต่ำ)
 
 # ค่าที่ใช้จำลองใน backtest
 backtest:
@@ -90,4 +92,5 @@ fundamentals:
 webull:
   region: us                # us / th / hk / jp / sg ... ตามประเทศที่เปิดบัญชี (คนไทยที่ใช้ Webull Thailand = th)
   order_api: v3
+  stop_time_in_force: GTC   # ถ้าบัญชีไม่รับ stop GTC สำหรับเศษหุ้น เปลี่ยนเป็น DAY
   allow_live: false         # ต้องเปลี่ยนเป็น true + สั่ง `run --live` ถึงจะส่งออเดอร์จริง

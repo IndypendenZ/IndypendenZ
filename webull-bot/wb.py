@@ -6,6 +6,7 @@
   python wb.py scan                ดูสถานะหุ้นใน watchlist วันนี้
   python wb.py screen              เช็กพื้นฐานหุ้นใน watchlist
   python wb.py check               ทดสอบเชื่อมต่อ Webull (อ่านบัญชี/พอร์ต อย่างเดียว)
+  python wb.py preview AAPL --usd 10   ให้ Webull ตรวจออเดอร์เศษหุ้นตัวอย่าง (ไม่ส่งจริง)
   python wb.py run                 รันบอท 1 รอบแบบ DRY-RUN (ไม่ส่งออเดอร์จริง)
   python wb.py run --live          ส่งออเดอร์จริง (ต้องตั้ง webull.allow_live: true ใน config.yaml ด้วย)
 """
@@ -56,7 +57,11 @@ def cmd_backtest(cfg, a):
                   max_position_pct=float(pf.get("max_position_pct", 0.15)),
                   max_positions=int(pf.get("max_positions", 10)),
                   fee_pct=float(bc.get("fee_pct", 0.001)), slippage_pct=float(bc.get("slippage_pct", 0.0005)),
-                  max_gap=float(pf.get("max_gap", 0.03)), start=a.start, end=a.end)
+                  max_gap=float(pf.get("max_gap", 0.03)), start=a.start, end=a.end,
+                  fractional=bool(pf.get("fractional", False)),
+                  min_order_usd=float(pf.get("min_order_usd", 5.0 if pf.get("fractional") else 0.0)))
+    if a.capital:
+        bt.initial_capital = a.capital
     syms = a.symbols or cfg["watchlist"]
     data_dir = a.data_dir or cfg.get("data_dir")
     data = D.load_many([s.upper() for s in syms], data_dir, refresh=a.refresh)
@@ -117,6 +122,38 @@ def cmd_check(cfg, a):
     print("equity(parsed):", b.equity())
 
 
+def cmd_preview(cfg, a):
+    """ให้ Webull ตรวจออเดอร์ตัวอย่าง (ไม่ส่งจริง) เพื่อดูว่าบัญชีรับเศษหุ้น / stop ของเศษหุ้นได้ไหม"""
+    from wbot.broker import from_env
+    from wbot import data as D
+    from wbot.sizing import round_qty, fmt_qty
+    b = from_env(cfg, live=False)
+    sym = a.symbol.upper()
+    px = float(D.load(sym, cfg.get("data_dir"))["Close"].iloc[-1])
+    q = round_qty(a.usd / px, True)
+    lim = round(px * 0.9, 2)                     # ราคาต่ำกว่าตลาด 10% กันพลาดถ้าเผลอส่งจริง
+    wsym = sym.replace("-", ".")
+    tests = [
+        ("ซื้อเศษหุ้น LIMIT DAY", {"symbol": wsym, "order_type": "LIMIT", "limit_price": f"{lim:.2f}",
+                                  "quantity": fmt_qty(q), "side": "BUY", "time_in_force": "DAY"}),
+        ("ขายเศษหุ้น MARKET DAY", {"symbol": wsym, "order_type": "MARKET", "quantity": fmt_qty(q),
+                                   "side": "SELL", "time_in_force": "DAY"}),
+    ]
+    for tif in ("GTC", "DAY"):
+        tests.append((f"STOP เศษหุ้น {tif}", {"symbol": wsym, "order_type": "STOP_LOSS", "stop_price": f"{lim:.2f}",
+                                            "quantity": fmt_qty(q), "side": "SELL", "time_in_force": tif,
+                                            "trigger_price_type": "PRICE"}))
+    print(f"{sym} ราคาล่าสุด ~{px:.2f} -> ทดสอบ {fmt_qty(q)} หุ้น (~${a.usd:.0f}) ด้วย preview_order (ไม่ส่งจริง)\n")
+    for name, o in tests:
+        try:
+            ok, _, body = b.preview(o)
+            print(f"{'ผ่าน  ' if ok else 'ไม่ผ่าน'} {name}: {json.dumps(body, ensure_ascii=False)[:300]}")
+        except Exception as e:  # noqa: BLE001
+            print(f"error  {name}: {e}")
+    print("\nถ้า STOP GTC ไม่ผ่านแต่ DAY ผ่าน -> ตั้ง webull.stop_time_in_force: DAY ใน config.yaml "
+          "(บอทจะวาง stop ใหม่ทุกวันเองในรอบ 09:15 / 10:00)")
+
+
 def cmd_run(cfg, a):
     from wbot.bot import run, log
     live = bool(a.live)
@@ -150,15 +187,19 @@ def main():
     b.add_argument("--since-benchmark", action="store_true", help="เริ่มทดสอบตั้งแต่วันที่ benchmark มีข้อมูล")
     b.add_argument("--refresh", action="store_true", help="บังคับโหลดข้อมูลใหม่")
     b.add_argument("--out", default="reports/backtest.html")
+    b.add_argument("--capital", type=float, help="เงินต้นที่ใช้ทดสอบ (ทับค่าใน config)")
     sc = sub.add_parser("screen")
     sc.add_argument("--symbols", nargs="*")
     sub.add_parser("scan")
     sub.add_parser("check")
+    pv = sub.add_parser("preview")
+    pv.add_argument("symbol", nargs="?", default="AAPL")
+    pv.add_argument("--usd", type=float, default=10.0)
     r = sub.add_parser("run")
     r.add_argument("--live", action="store_true")
     a = ap.parse_args()
     cfg = load_cfg(a.config)
-    {"backtest": cmd_backtest, "scan": cmd_scan, "screen": cmd_screen, "check": cmd_check, "run": cmd_run}[a.cmd](cfg, a)
+    {"backtest": cmd_backtest, "scan": cmd_scan, "screen": cmd_screen, "check": cmd_check, "preview": cmd_preview, "run": cmd_run}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":

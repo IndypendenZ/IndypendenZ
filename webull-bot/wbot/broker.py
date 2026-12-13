@@ -11,6 +11,8 @@ import json
 import os
 import uuid
 
+from .sizing import fmt_qty
+
 
 class BrokerError(RuntimeError):
     pass
@@ -37,7 +39,7 @@ def _first(d: dict, keys, default=None):
 
 class WebullBroker:
     def __init__(self, region: str, app_key: str, app_secret: str, account_id: str | None,
-                 endpoint: str | None = None, live: bool = False, order_api: str = "v3", token_dir: str | None = None):
+                 endpoint: str | None = None, live: bool = False, order_api: str = "v3", token_dir: str | None = None, stop_tif: str = "GTC"):
         try:
             from webull.core.client import ApiClient
             from webull.trade.trade_client import TradeClient
@@ -52,6 +54,7 @@ class WebullBroker:
             self.api.set_token_dir(token_dir)
         self.tc = TradeClient(self.api)
         self.live = live
+        self.stop_tif = stop_tif
         self.order = self.tc.order_v3 if order_api == "v3" else self.tc.order_v2
         self.account_id = account_id or self._auto_account()
 
@@ -141,6 +144,18 @@ class WebullBroker:
         return "UNKNOWN"
 
     # ---------- ส่งคำสั่ง ----------
+    def _build(self, order: dict) -> dict:
+        return {"combo_type": "NORMAL", "client_order_id": uuid.uuid4().hex, "instrument_type": "EQUITY",
+                "market": "US", "support_trading_session": "CORE", "entrust_type": "QTY", **order}
+
+    def preview(self, order: dict):
+        """ให้ Webull ตรวจออเดอร์โดยไม่ส่งจริง (preview_order) คืน (ผ่าน?, ข้อความ)"""
+        o = self._build(order)
+        res = self.order.preview_order(self.account_id, [o])
+        ok = getattr(res, "status_code", 0) == 200
+        body = res.json() if ok else getattr(res, "text", "")
+        return ok, o, body
+
     def _place(self, order: dict, label: str):
         order = {"combo_type": "NORMAL", "client_order_id": uuid.uuid4().hex, "instrument_type": "EQUITY",
                  "market": "US", "support_trading_session": "CORE", "entrust_type": "QTY", **order}
@@ -154,20 +169,20 @@ class WebullBroker:
 
     def buy_limit(self, symbol: str, qty: int, limit_price: float):
         return self._place({"symbol": symbol, "order_type": "LIMIT", "limit_price": f"{limit_price:.2f}",
-                            "quantity": str(int(qty)), "side": "BUY", "time_in_force": "DAY"},
-                           f"BUY LIMIT {symbol} x{qty} @ {limit_price:.2f}")
+                            "quantity": fmt_qty(qty), "side": "BUY", "time_in_force": "DAY"},
+                           f"BUY LIMIT {symbol} x{fmt_qty(qty)} @ {limit_price:.2f}")
 
     def sell_market(self, symbol: str, qty: int):
-        return self._place({"symbol": symbol, "order_type": "MARKET", "quantity": str(int(qty)),
-                            "side": "SELL", "time_in_force": "DAY"}, f"SELL MARKET {symbol} x{qty}")
+        return self._place({"symbol": symbol, "order_type": "MARKET", "quantity": fmt_qty(qty),
+                            "side": "SELL", "time_in_force": "DAY"}, f"SELL MARKET {symbol} x{fmt_qty(qty)}")
 
     def place_stop(self, symbol: str, qty: int, stop_price: float):
         return self._place({"symbol": symbol, "order_type": "STOP_LOSS", "stop_price": f"{stop_price:.2f}",
-                            "quantity": str(int(qty)), "side": "SELL", "time_in_force": "GTC",
-                            "trigger_price_type": "PRICE"}, f"STOP {symbol} x{qty} @ {stop_price:.2f}")
+                            "quantity": fmt_qty(qty), "side": "SELL", "time_in_force": self.stop_tif,
+                            "trigger_price_type": "PRICE"}, f"STOP {symbol} x{fmt_qty(qty)} @ {stop_price:.2f}")
 
     def replace_stop(self, client_order_id: str, qty: int, stop_price: float):
-        body = [{"client_order_id": client_order_id, "stop_price": f"{stop_price:.2f}", "quantity": str(int(qty))}]
+        body = [{"client_order_id": client_order_id, "stop_price": f"{stop_price:.2f}", "quantity": fmt_qty(qty)}]
         if not self.live:
             print(f"   [DRY-RUN] ยก STOP id={client_order_id[:8]} -> {stop_price:.2f}")
             return
@@ -192,4 +207,5 @@ def from_env(cfg: dict, live: bool) -> WebullBroker:
         live=live,
         order_api=w.get("order_api", "v3"),
         token_dir=w.get("token_dir"),
+        stop_tif=w.get("stop_time_in_force", "GTC"),
     )

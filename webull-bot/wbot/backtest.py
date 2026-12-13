@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 from .strategy import Params, Prepared, generate_signals, TradeManager
+from .sizing import round_qty
 
 
 @dataclass
@@ -26,6 +27,8 @@ class BTConfig:
     max_gap: float = 0.03             # ราคาเปิดสูงกว่าราคาปิดวันสัญญาณเกินนี้ = ไม่เข้า
     start: str | None = None
     end: str | None = None
+    fractional: bool = False          # ซื้อเศษหุ้นได้
+    min_order_usd: float = 0.0        # มูลค่าออเดอร์ขั้นต่ำ (เศษหุ้นของ Webull มักขั้นต่ำ ~$5)
 
 
 @dataclass
@@ -167,7 +170,7 @@ def run_portfolio(data: dict[str, pd.DataFrame], p: Params, bt: BTConfig, prep=N
             else:
                 px = ps.tm.open_partial(i)
                 if px is not None:
-                    sell = int(ps.shares * pr.p.partial_fraction)
+                    sell = round_qty(ps.shares * pr.p.partial_fraction, bt.fractional)
                     if 0 < sell < ps.shares:
                         got = sell * px * (1 - bt.slippage_pct) * (1 - bt.fee_pct)
                         cash += got
@@ -196,9 +199,9 @@ def run_portfolio(data: dict[str, pd.DataFrame], p: Params, bt: BTConfig, prep=N
                     continue
                 px = o * (1 + bt.slippage_pct)
                 risk_ps = px - stop
-                sh = int(min(eq * bt.risk_per_trade / risk_ps, eq * bt.max_position_pct / px,
-                             cash / (px * (1 + bt.fee_pct))))
-                if sh < 1:
+                sh = round_qty(min(eq * bt.risk_per_trade / risk_ps, eq * bt.max_position_pct / px,
+                                   cash / (px * (1 + bt.fee_pct))), bt.fractional)
+                if sh <= 0 or sh * px < max(bt.min_order_usd, 0.0) or (not bt.fractional and sh < 1):
                     continue
                 cost = sh * px * (1 + bt.fee_pct)
                 cash -= cost

@@ -19,6 +19,7 @@ import pandas as pd
 
 from . import data as D
 from .strategy import Params, Prepared, generate_signals, replay_position
+from .sizing import round_qty, fmt_qty, same_qty
 
 ET = ZoneInfo("America/New_York")
 STATE = Path("state.json")
@@ -74,6 +75,8 @@ def _idx_after(pr: Prepared, date_str: str) -> int | None:
 def run(cfg: dict, live: bool = False, broker=None):
     p = Params.from_dict(cfg.get("strategy"))
     pf = cfg.get("portfolio", {})
+    frac = bool(pf.get("fractional", False))
+    min_order = float(pf.get("min_order_usd", 5.0 if frac else 0.0))
     st = load_state()
     mode = "LIVE" if live else "DRY-RUN"
     log(f"===== เริ่มรอบ ({mode}) =====")
@@ -110,7 +113,7 @@ def run(cfg: dict, live: bool = False, broker=None):
         pr = prep.get(sym)
         if pos["status"] == "pending_entry":
             if q:
-                pos.update(status="open", qty=int(q))
+                pos.update(status="open", qty=float(q))
                 if pr is not None:
                     ei = _idx_after(pr, pos["signal_date"])
                     if ei is not None:
@@ -118,7 +121,7 @@ def run(cfg: dict, live: bool = False, broker=None):
                         pos["entry_price"] = float(pr.o[ei])
                 pos.setdefault("entry_date", None)
                 pos["entry_price"] = pos.get("entry_price") or pos["limit"]
-                log(f"{sym}: ซื้อได้แล้ว {int(q)} หุ้น")
+                log(f"{sym}: ซื้อได้แล้ว {fmt_qty(q)} หุ้น")
             elif held is not None:
                 status = broker.order_status(pos["entry_order_id"]) if broker else "UNKNOWN"
                 passed = pr is not None and _idx_after(pr, pos["signal_date"]) is not None
@@ -130,8 +133,8 @@ def run(cfg: dict, live: bool = False, broker=None):
                 log(f"{sym}: ไม่มีหุ้นในพอร์ตแล้ว (stop ทำงาน/ขายแล้ว) -> ปิดสถานะ")
                 st["history"].append({**pos, "symbol": sym, "closed_at": str(datetime.now(ET).date())})
                 st["positions"].pop(sym)
-            elif q and int(q) != pos.get("qty") and not (pos.get("partial_done") and q > pos["qty"]):
-                pos["qty"] = int(q)               # (ถ้าเพิ่งสั่งขายบางส่วนแต่ยังไม่ได้ของ ไม่เพิ่มจำนวนกลับ)
+            elif q and not same_qty(q, pos.get("qty")) and not (pos.get("partial_done") and q > pos["qty"]):
+                pos["qty"] = float(q)               # (ถ้าเพิ่งสั่งขายบางส่วนแต่ยังไม่ได้ของ ไม่เพิ่มจำนวนกลับ)
             if q and pos["status"] == "closing":
                 ost = broker.order_status(pos["sell_order_id"]) if broker and pos.get("sell_order_id") else "UNKNOWN"
                 if any(k in ost for k in ("CANCEL", "EXPIRED", "REJECT", "FAIL")):
@@ -182,9 +185,9 @@ def run(cfg: dict, live: bool = False, broker=None):
         # ---- ขายบางส่วนเมื่อกำไรถึง take_partial_r (ถ้าเปิดใช้) ----
         if (p.take_partial_r > 0 and tm is not None and not pos.get("partial_done")
                 and (tm.partial_next_open or tm.partial_done)):
-            sell = int(pos["qty"] * p.partial_fraction)
+            sell = round_qty(pos["qty"] * p.partial_fraction, frac)
             if 0 < sell < pos["qty"]:
-                remain = pos["qty"] - sell
+                remain = round(pos["qty"] - sell, 4)
                 new_stop = max(new_stop, pos["entry_price"])
                 log(f"{sym}: กำไรถึง {p.take_partial_r}R -> ขาย {sell} หุ้น, เหลือ {remain} หุ้น stop ที่ทุน {new_stop:.2f}")
                 if broker:
@@ -196,6 +199,11 @@ def run(cfg: dict, live: bool = False, broker=None):
                 pos.update(partial_done=True, qty=remain, stop=round(float(new_stop), 2))
                 continue
             pos["partial_done"] = True                # ถือน้อยเกินกว่าจะแบ่งขาย
+        if broker and pos.get("stop_order_id"):
+            ost = broker.order_status(pos["stop_order_id"])
+            if any(k in ost for k in ("CANCEL", "EXPIRED", "REJECT", "FAIL")):
+                log(f"{sym}: stop เดิมไม่ทำงานแล้ว ({ost}) -> วางใหม่")   # เช่น stop แบบ DAY หมดอายุ
+                pos["stop_order_id"] = None
         if broker:
             if not pos.get("stop_order_id"):
                 pos["stop_order_id"] = _safe(f"วาง stop {sym}", broker.place_stop, broker_symbol(sym), pos["qty"], new_stop)
@@ -259,12 +267,13 @@ def run(cfg: dict, live: bool = False, broker=None):
         pr = prep[sym]
         limit = round(pr.c[t] * (1 + float(pf.get("max_gap", 0.03))), 2)
         risk_ps = limit - stop0
-        qty = int(min(capital * float(pf.get("risk_per_trade", 0.02)) / risk_ps,
-                      capital * float(pf.get("max_position_pct", 0.15)) / limit))
+        qty = round_qty(min(capital * float(pf.get("risk_per_trade", 0.02)) / risk_ps,
+                            capital * float(pf.get("max_position_pct", 0.15)) / limit), frac)
         log(f"{sym}: สัญญาณซื้อ! ปิด {pr.c[t]:.2f} RSI {pr.rsi[t]:.1f} ระดับ breakout {inf.get('level', 0):.2f} "
-            f"stop แรก {stop0:.2f} ({(pr.c[t] - stop0) / pr.c[t]:.1%}) -> {qty} หุ้น limit {limit}")
-        if qty < 1:
-            log(f"   เงินไม่พอซื้อ 1 หุ้นตามกฎความเสี่ยง -> ข้าม")
+            f"stop แรก {stop0:.2f} ({(pr.c[t] - stop0) / pr.c[t]:.1%}) -> {fmt_qty(qty)} หุ้น (~${qty * limit:,.2f}) limit {limit}")
+        if qty <= 0 or qty * limit < min_order:
+            log(f"   ขนาดไม้เล็กเกินไป (ต่ำกว่า ${min_order:.0f} หรือซื้อไม่ได้แม้ 1 หุ้น) -> ข้าม"
+                + ("" if frac else " · เปิด portfolio.fractional: true เพื่อซื้อเศษหุ้น"))
             continue
         oid = None
         if broker:
