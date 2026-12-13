@@ -38,6 +38,8 @@ class Position:
     stop0: float
     tm: TradeManager
     cost: float
+    shares0: int = 0
+    realized: float = 0.0       # เงินที่ได้จากการขายบางส่วนแล้ว
 
 
 @dataclass
@@ -77,6 +79,7 @@ def signal_level_trades(prep, sigs, bt: BTConfig) -> pd.DataFrame:
             tm = TradeManager(pr, e, entry, stop0[t])
             exit_px, exit_i, why = None, None, ""
             pending_exit = False
+            part_px = None
             for j in range(e, pr.n):
                 if pending_exit and j > e:
                     exit_px, exit_i, why = pr.o[j], j, "trend line break"
@@ -84,6 +87,10 @@ def signal_level_trades(prep, sigs, bt: BTConfig) -> pd.DataFrame:
                 if j > e and pr.o[j] <= tm.stop:
                     exit_px, exit_i, why = pr.o[j], j, "stop (gap)"
                     break
+                if j > e:
+                    px = tm.open_partial(j)
+                    if px is not None:
+                        part_px = px * (1 - bt.slippage_pct)
                 if pr.l[j] <= tm.stop:
                     exit_px, exit_i, why = tm.stop, j, "stop"
                     break
@@ -92,6 +99,10 @@ def signal_level_trades(prep, sigs, bt: BTConfig) -> pd.DataFrame:
             if exit_px is None:
                 exit_px, exit_i, why = pr.c[-1], pr.n - 1, "open"
             exit_px *= (1 - bt.slippage_pct)
+            if part_px is not None:               # ราคาออกเฉลี่ยถ่วงน้ำหนัก (ขายบางส่วน + ส่วนที่เหลือ)
+                f = pr.p.partial_fraction
+                exit_px = f * part_px + (1 - f) * exit_px
+                why = "partial + " + why
             ret = exit_px / entry * (1 - bt.fee_pct) ** 2 - 1
             rows.append({"symbol": s, "signal_date": pr.dates[t], "entry_date": pr.dates[e], "entry": entry,
                          "stop0": stop0[t], "exit_date": pr.dates[exit_i], "exit": exit_px, "reason": why,
@@ -132,10 +143,13 @@ def run_portfolio(data: dict[str, pd.DataFrame], p: Params, bt: BTConfig, prep=N
         px *= (1 - bt.slippage_pct)
         proceeds = ps.shares * px * (1 - bt.fee_pct)
         cash += proceeds
-        trades.append({"symbol": s, "entry_date": ps.entry_date, "entry": ps.entry_price, "shares": ps.shares,
-                       "stop0": ps.stop0, "exit_date": d, "exit": px, "reason": why,
-                       "pnl": proceeds - ps.cost, "ret": proceeds / ps.cost - 1,
-                       "R": (px - ps.entry_price) / max(ps.entry_price - ps.stop0, 1e-9),
+        total = proceeds + ps.realized
+        avg_px = total / (1 - bt.fee_pct) / ps.shares0
+        trades.append({"symbol": s, "entry_date": ps.entry_date, "entry": ps.entry_price, "shares": ps.shares0,
+                       "stop0": ps.stop0, "exit_date": d, "exit": avg_px,
+                       "reason": ("partial + " if ps.realized else "") + why,
+                       "pnl": total - ps.cost, "ret": total / ps.cost - 1,
+                       "R": (avg_px - ps.entry_price) / max(ps.entry_price - ps.stop0, 1e-9),
                        "days": (d - ps.entry_date).days})
 
     for d in dates:
@@ -150,8 +164,17 @@ def run_portfolio(data: dict[str, pd.DataFrame], p: Params, bt: BTConfig, prep=N
                 close_pos(s, pr.o[i], d, "trend line break")
             elif pr.o[i] <= ps.tm.stop:
                 close_pos(s, pr.o[i], d, "stop (gap)")
-            elif pr.l[i] <= ps.tm.stop:
-                close_pos(s, ps.tm.stop, d, "stop")
+            else:
+                px = ps.tm.open_partial(i)
+                if px is not None:
+                    sell = int(ps.shares * pr.p.partial_fraction)
+                    if 0 < sell < ps.shares:
+                        got = sell * px * (1 - bt.slippage_pct) * (1 - bt.fee_pct)
+                        cash += got
+                        ps.realized += got
+                        ps.shares -= sell
+                if pr.l[i] <= ps.tm.stop:
+                    close_pos(s, ps.tm.stop, d, "stop")
 
         # 2) เข้าซื้อตามสัญญาณเมื่อวาน (เรียงตาม momentum 6 เดือน มากไปน้อย)
         if pending:
@@ -179,7 +202,7 @@ def run_portfolio(data: dict[str, pd.DataFrame], p: Params, bt: BTConfig, prep=N
                     continue
                 cost = sh * px * (1 + bt.fee_pct)
                 cash -= cost
-                positions[s] = Position(s, i, d, px, sh, stop, TradeManager(pr, i, px, stop), cost)
+                positions[s] = Position(s, i, d, px, sh, stop, TradeManager(pr, i, px, stop), cost, sh)
                 if pr.l[i] <= stop:           # โดน stop ในวันเดียวกับที่เข้า
                     close_pos(s, stop, d, "stop")
             pending = []
@@ -198,9 +221,10 @@ def run_portfolio(data: dict[str, pd.DataFrame], p: Params, bt: BTConfig, prep=N
 
     for s in list(positions):                    # ปิดโพซิชันที่ยังถืออยู่ตามราคาล่าสุด (เพื่อคำนวณสถิติ)
         ps = positions[s]
-        trades.append({"symbol": s, "entry_date": ps.entry_date, "entry": ps.entry_price, "shares": ps.shares,
+        val = ps.shares * last_close[s] + ps.realized
+        trades.append({"symbol": s, "entry_date": ps.entry_date, "entry": ps.entry_price, "shares": ps.shares0,
                        "stop0": ps.stop0, "exit_date": dates[-1], "exit": last_close[s], "reason": "open",
-                       "pnl": ps.shares * last_close[s] - ps.cost, "ret": ps.shares * last_close[s] / ps.cost - 1,
+                       "pnl": val - ps.cost, "ret": val / ps.cost - 1,
                        "R": (last_close[s] - ps.entry_price) / max(ps.entry_price - ps.stop0, 1e-9),
                        "days": (dates[-1] - ps.entry_date).days, "stop_now": ps.tm.stop})
 

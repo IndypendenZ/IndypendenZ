@@ -52,6 +52,11 @@ strategy:
   uptrend_line_exit: false
   breakeven_r: 0.0
   sma_filter: 200       # เข้าเฉพาะตอนราคาปิดเหนือ SMA200 (ย่อในขาขึ้นใหญ่)
+  # --- โหมดเพิ่ม win rate (ขายครึ่งเมื่อกำไรถึง X เท่าของความเสี่ยง แล้วย้าย stop ส่วนที่เหลือมาที่ทุน) ---
+  # 0 = ปิด (ค่าเริ่มต้น: กำไรรวมสูงสุด win ~32%)
+  # 1.0 = ขายครึ่งที่ 1R: win ~52%, drawdown ต่ำลง แต่ CAGR ลดจาก ~12% เหลือ ~7.6% (backtest 1993-2025)
+  take_partial_r: 0
+  partial_fraction: 0.5
 
 # การบริหารเงิน
 portfolio:

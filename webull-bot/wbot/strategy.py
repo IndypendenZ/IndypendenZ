@@ -15,6 +15,7 @@
       * swing low ล่าสุดที่ยืนยันแล้ว (higher low ระดับ trail_pivot_k) - pivot_buf_atr * ATR
       * Chandelier: high สูงสุดตั้งแต่เข้า - trail_atr * ATR (ตัวกันเหนียวเวลาวิ่งแรง)
       * (ทางเลือก) RSI >= rsi_ob ใช้ trail_atr_ob ที่แคบกว่า / breakeven_r ยก stop มาทุน
+  - (ทางเลือก เพิ่ม win rate) take_partial_r: ปิดถึงกำไร X R -> ขาย partial_fraction ที่ราคาเปิดวันถัดไป แล้ว stop ส่วนที่เหลือ = ทุน
   - ออกเมื่อ "หลุดเทรนด์": ราคาแตะ stop (stop order ทำงานระหว่างวัน)
       (ทางเลือก) ราคาปิดหลุดเส้นแนวโน้มขาขึ้นที่ลากผ่าน higher low 2 จุด -> ขายราคาเปิดวันถัดไป
   - RSI Overbought ใช้เป็นตัวกัน "ไล่ราคา": ไม่เข้าซื้อถ้า RSI >= rsi_ob
@@ -53,6 +54,8 @@ class Params:
     uptrend_line_exit: bool = False  # ขายเมื่อปิดหลุดเส้นแนวโน้มขาขึ้น (ผ่าน higher low 2 จุด) - ทดสอบแล้วออกเร็วไป
     breakeven_r: float = 0.0         # >0 = กำไรถึงกี่ R แล้วยก stop มาทุน (0 = ปิด)
     sma_filter: int = 200            # ต้องปิดเหนือ SMA200 ตอนเข้า = ย่อในขาขึ้นใหญ่ (0 = ไม่ใช้)
+    take_partial_r: float = 0.0      # >0 = ราคาปิดถึงกำไรกี่ R แล้วขายบางส่วนที่ราคาเปิดวันถัดไป + ย้าย stop มาที่ทุน (0 = ปิด)
+    partial_fraction: float = 0.5    # สัดส่วนที่ขาย (0.5 = ครึ่งหนึ่ง)
 
     @classmethod
     def from_dict(cls, d: dict | None) -> "Params":
@@ -185,6 +188,19 @@ class TradeManager:
         self.lows: list[int] = []     # swing low ที่ยืนยันแล้วหลังเข้า
         self.exit_next_open = False
         self.reason = ""
+        self.partial_next_open = False   # คิวขายบางส่วนที่ราคาเปิดแท่งถัดไป
+        self.partial_done = False
+        self.partial_idx = None
+
+    def open_partial(self, t: int):
+        """เรียกตอนเปิดแท่ง t (หลังเช็ก gap ใต้ stop แล้ว): ถ้ามีคิวขายบางส่วน -> คืนราคาเปิดที่ขายได้"""
+        if self.partial_next_open and not self.partial_done:
+            self.partial_next_open = False
+            self.partial_done = True
+            self.partial_idx = t
+            self.stop = max(self.stop, self.entry)     # ส่วนที่เหลือ stop มาที่ทุน
+            return float(self.pr.o[t])
+        return None
 
     def on_close(self, t: int):
         pr, p = self.pr, self.pr.p
@@ -201,6 +217,11 @@ class TradeManager:
                 new = max(new, l[i] - p.pivot_buf_atr * a[t])
         if p.breakeven_r > 0 and self.hh >= self.entry + p.breakeven_r * self.R:
             new = max(new, self.entry)
+        if self.partial_done:
+            new = max(new, self.entry)
+        elif (p.take_partial_r > 0 and not self.partial_next_open
+              and c[t] >= self.entry + p.take_partial_r * self.R):
+            self.partial_next_open = True
         if new > self.stop:
             self.stop = new
         if p.uptrend_line_exit and len(self.lows) >= 2:
@@ -220,6 +241,11 @@ def replay_position(pr: Prepared, entry_idx: int, entry_price: float, stop0: flo
     last_idx = pr.n - 1 if last_idx is None else last_idx
     hit = None
     for t in range(entry_idx, last_idx + 1):
+        if t > entry_idx and pr.o[t] <= tm.stop:
+            hit = t
+            break
+        if t > entry_idx:
+            tm.open_partial(t)
         if pr.l[t] <= tm.stop:
             hit = t
             break

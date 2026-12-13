@@ -5,3 +5,4 @@ logs/
 conf/
 reports/*.csv
 __pycache__/
+.venv/

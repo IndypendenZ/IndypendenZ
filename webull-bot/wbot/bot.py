@@ -130,8 +130,8 @@ def run(cfg: dict, live: bool = False, broker=None):
                 log(f"{sym}: ไม่มีหุ้นในพอร์ตแล้ว (stop ทำงาน/ขายแล้ว) -> ปิดสถานะ")
                 st["history"].append({**pos, "symbol": sym, "closed_at": str(datetime.now(ET).date())})
                 st["positions"].pop(sym)
-            elif q and int(q) != pos.get("qty"):
-                pos["qty"] = int(q)
+            elif q and int(q) != pos.get("qty") and not (pos.get("partial_done") and q > pos["qty"]):
+                pos["qty"] = int(q)               # (ถ้าเพิ่งสั่งขายบางส่วนแต่ยังไม่ได้ของ ไม่เพิ่มจำนวนกลับ)
             if q and pos["status"] == "closing":
                 ost = broker.order_status(pos["sell_order_id"]) if broker and pos.get("sell_order_id") else "UNKNOWN"
                 if any(k in ost for k in ("CANCEL", "EXPIRED", "REJECT", "FAIL")):
@@ -149,6 +149,9 @@ def run(cfg: dict, live: bool = False, broker=None):
         pr = prep.get(sym)
         new_stop = pos["stop"]
         exit_now, why = False, ""
+        tm = None
+        if pos.get("partial_done") and pos.get("entry_price"):
+            new_stop = max(new_stop, pos["entry_price"])      # ขายบางส่วนแล้ว -> ส่วนที่เหลือ stop ไม่ต่ำกว่าทุน
         if pr is not None and not pos.get("entry_date"):
             ei = _idx_after(pr, pos["signal_date"])      # แท่งวันที่ซื้อเพิ่งปิด -> บันทึกวันเข้า/ราคาเปิด
             if ei is not None:
@@ -176,6 +179,23 @@ def run(cfg: dict, live: bool = False, broker=None):
                     continue                      # ส่งขายไม่ได้ -> รอบหน้าลองใหม่
             pos["status"] = "closing"
             continue
+        # ---- ขายบางส่วนเมื่อกำไรถึง take_partial_r (ถ้าเปิดใช้) ----
+        if (p.take_partial_r > 0 and tm is not None and not pos.get("partial_done")
+                and (tm.partial_next_open or tm.partial_done)):
+            sell = int(pos["qty"] * p.partial_fraction)
+            if 0 < sell < pos["qty"]:
+                remain = pos["qty"] - sell
+                new_stop = max(new_stop, pos["entry_price"])
+                log(f"{sym}: กำไรถึง {p.take_partial_r}R -> ขาย {sell} หุ้น, เหลือ {remain} หุ้น stop ที่ทุน {new_stop:.2f}")
+                if broker:
+                    if pos.get("stop_order_id"):          # ลดจำนวนหุ้นใน stop ก่อน กันหุ้นถูกจองซ้ำ
+                        if _safe(f"ปรับ stop {sym}", lambda: broker.replace_stop(pos["stop_order_id"], remain, new_stop) or True) is None:
+                            continue
+                    if _safe(f"ขายบางส่วน {sym}", broker.sell_market, broker_symbol(sym), sell) is None:
+                        continue
+                pos.update(partial_done=True, qty=remain, stop=round(float(new_stop), 2))
+                continue
+            pos["partial_done"] = True                # ถือน้อยเกินกว่าจะแบ่งขาย
         if broker:
             if not pos.get("stop_order_id"):
                 pos["stop_order_id"] = _safe(f"วาง stop {sym}", broker.place_stop, broker_symbol(sym), pos["qty"], new_stop)
