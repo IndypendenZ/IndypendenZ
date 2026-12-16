@@ -270,6 +270,7 @@ def run(cfg: dict, live: bool = False, broker=None):
         qty = round_qty(min(capital * float(pf.get("risk_per_trade", 0.02)) / risk_ps,
                             capital * float(pf.get("max_position_pct", 0.15)) / limit), frac)
         log(f"{sym}: สัญญาณซื้อ! ปิด {pr.c[t]:.2f} RSI {pr.rsi[t]:.1f} ระดับ breakout {inf.get('level', 0):.2f} "
+            f"{('แท่งกลับตัว ' + inf['candle'] + ' ') if inf.get('candle') else ''}"
             f"stop แรก {stop0:.2f} ({(pr.c[t] - stop0) / pr.c[t]:.1%}) -> {fmt_qty(qty)} หุ้น (~${qty * limit:,.2f}) limit {limit}")
         if qty <= 0 or qty * limit < min_order:
             log(f"   ขนาดไม้เล็กเกินไป (ต่ำกว่า ${min_order:.0f} หรือซื้อไม่ได้แม้ 1 หุ้น) -> ข้าม"

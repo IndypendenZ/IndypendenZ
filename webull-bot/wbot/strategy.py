@@ -27,7 +27,7 @@ from dataclasses import dataclass, asdict, fields
 import numpy as np
 import pandas as pd
 
-from .indicators import rsi, atr, sma, pivots
+from .indicators import rsi, atr, sma, pivots, reversal_at, PATTERNS
 
 
 @dataclass
@@ -54,6 +54,10 @@ class Params:
     uptrend_line_exit: bool = False  # ขายเมื่อปิดหลุดเส้นแนวโน้มขาขึ้น (ผ่าน higher low 2 จุด) - ทดสอบแล้วออกเร็วไป
     breakeven_r: float = 0.0         # >0 = กำไรถึงกี่ R แล้วยก stop มาทุน (0 = ปิด)
     sma_filter: int = 200            # ต้องปิดเหนือ SMA200 ตอนเข้า = ย่อในขาขึ้นใหญ่ (0 = ไม่ใช้)
+    # แท่งกลับตัว: "none" | "any" | ชื่อคั่นด้วยจุลภาค เช่น "engulfing,hammer" (engulfing / hammer / morning_star / piercing)
+    reversal_candle: str = "none"
+    reversal_mode: str = "and"       # and = ต้องผ่านเงื่อนไขเดิม (ปิด > high เมื่อวาน) และเจอแท่งกลับตัว | replace = ใช้แท่งกลับตัวแทน
+    reversal_lookback: int = 1       # แท่งกลับตัวเกิดภายในกี่แท่งล่าสุด (1 = ต้องเป็นแท่งวันสัญญาณ)
     take_partial_r: float = 0.0      # >0 = ราคาปิดถึงกำไรกี่ R แล้วขายบางส่วนที่ราคาเปิดวันถัดไป + ย้าย stop มาที่ทุน (0 = ปิด)
     partial_fraction: float = 0.5    # สัดส่วนที่ขาย (0.5 = ครึ่งหนึ่ง)
 
@@ -102,6 +106,14 @@ def generate_signals(pr: Prepared):
     stop0 = np.full(n, np.nan)
     info: dict[int, dict] = {}
 
+    rc = (p.reversal_candle or "none").strip().lower()
+    kinds = [] if rc in ("", "none") else (list(PATTERNS) if rc == "any" else [k.strip() for k in rc.split(",") if k.strip()])
+    bad = [k for k in kinds if k not in PATTERNS]
+    if bad:
+        raise ValueError(f"reversal_candle ไม่รู้จัก: {bad} (ใช้ได้: none, any, {', '.join(PATTERNS)})")
+    if p.reversal_mode not in ("and", "replace"):
+        raise ValueError("reversal_mode ต้องเป็น and หรือ replace")
+
     ph_idx: list[int] = []
     last_os = -10 ** 9
     state = IDLE
@@ -126,14 +138,27 @@ def generate_signals(pr: Prepared):
             else:
                 if not retested and l[t] <= level * (1 + p.retest_tol):
                     retested = True
-                if (retested and c[t] > h[t - 1] and c[t] > level and r[t] < p.rsi_ob
+                candle = None
+                if kinds and retested:
+                    for j in range(t, max(bo_idx, t - p.reversal_lookback), -1):
+                        candle = reversal_at(pr.o, h, l, c, j, kinds)
+                        if candle:
+                            break
+                if not kinds:
+                    trig = c[t] > h[t - 1]
+                elif p.reversal_mode == "replace":
+                    trig = candle is not None
+                else:
+                    trig = c[t] > h[t - 1] and candle is not None
+                if (retested and trig and c[t] > level and r[t] < p.rsi_ob
                         and (pr.sma is None or (not np.isnan(pr.sma[t]) and c[t] > pr.sma[t]))):
                     st = low_since - p.stop_atr_buf * a[t]
                     risk = (c[t] - st) / c[t]
                     if 0 < risk <= p.max_init_risk:
                         sig[t] = True
                         stop0[t] = st
-                        info[t] = {"level": level, "breakout_idx": bo_idx, "line": line_used, "risk_pct": risk}
+                        info[t] = {"level": level, "breakout_idx": bo_idx, "line": line_used, "risk_pct": risk,
+                                   "candle": candle}
                     state = IDLE
                 continue
 
