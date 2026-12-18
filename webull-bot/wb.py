@@ -4,7 +4,9 @@
 คำสั่ง:
   python wb.py backtest            ทดสอบย้อนหลังไกลสุดเท่าที่มีข้อมูล -> reports/backtest.html
   python wb.py scan                ดูสถานะหุ้นใน watchlist วันนี้
-  python wb.py screen              เช็กพื้นฐานหุ้นใน watchlist
+  python wb.py screen              เช็กพื้นฐานหุ้นใน watchlist (งบล่าสุดจาก Yahoo)
+  python wb.py quality             คัดหุ้นตาม 3 หลักของ Todd Combs จากงบ 10 ปี (SEC) -> reports/quality.csv
+  python wb.py quality --symbols HD KO PG   ใช้คัดหุ้นตัวใหม่ก่อนใส่ watchlist
   python wb.py check               ทดสอบเชื่อมต่อ Webull (อ่านบัญชี/พอร์ต อย่างเดียว)
   python wb.py preview AAPL --usd 10   ให้ Webull ตรวจออเดอร์เศษหุ้นตัวอย่าง (ไม่ส่งจริง)
   python wb.py run                 รันบอท 1 รอบแบบ DRY-RUN (ไม่ส่งออเดอร์จริง)
@@ -112,6 +114,42 @@ def cmd_screen(cfg, a):
             print(f"error  {s}: {e}")
 
 
+def cmd_quality(cfg, a):
+    """3 หลักของ Todd Combs: ธุรกิจดี + ผู้บริหารดี + ราคาถูกต้อง (งบ 10-K ย้อน 10 ปีจาก SEC)"""
+    from wbot import quality as Q
+    from wbot import data as D
+    rules = (cfg.get("quality") or {}).get("rules")
+    out = []
+    pct = lambda v: "   -" if v is None else f"{v:4.0%}"  # noqa: E731
+    sc = lambda v: "  -" if v is None else f"{v:3d}"  # noqa: E731
+    print("ผล    หุ้น    ธุรกิจ ผบห. ราคา รวม | ROIC  ROE  FCF/NI capex/CFO หุ้น/ปี  MoS  OEyield  เหตุผล")
+    for s in a.symbols or cfg["watchlist"]:
+        try:
+            px = None
+            try:
+                px = float(D.load(s, cfg.get("data_dir"))["Close"].iloc[-1])
+            except Exception:  # noqa: BLE001
+                pass
+            r = Q.analyze(s, price=px, rules=rules)
+            m = r["metrics"]
+            print(f"{'ผ่าน  ' if r['pass'] else 'ไม่ผ่าน'} {s:6s} {sc(r['business'])}  {sc(r['management'])}  {sc(r['price'])}  "
+                  f"{sc(r['total'])} | {pct(m.get('roic_median'))} {pct(m.get('roe_median'))}  {pct(m.get('fcf_conversion'))}"
+                  f"    {pct(m.get('capex_to_cfo'))}    {pct(m.get('share_cagr'))}  {pct(m.get('margin_of_safety'))}"
+                  f"  {pct(m.get('owner_yield'))}   {'; '.join(r['why'])}")
+            out.append({"symbol": s, "name": r.get("name"), "pass": r["pass"], "business": r["business"],
+                        "management": r["management"], "price": r["price"], "total": r["total"],
+                        **{k: v for k, v in m.items() if not isinstance(v, (list, dict))}, "why": "; ".join(r["why"])})
+        except Exception as e:  # noqa: BLE001
+            print(f"error   {s:6s} {e}")
+    if out:
+        import pandas as pd
+        Path("reports").mkdir(exist_ok=True)
+        df = pd.DataFrame(out).sort_values(["pass", "total"], ascending=False)
+        df.to_csv("reports/quality.csv", index=False)
+        print(f"\nบันทึก reports/quality.csv · ผ่าน {int(df['pass'].sum())}/{len(df)} ตัว")
+        print("หมายเหตุ: ตัวเลขเป็นแค่ด่านแรก - คูเมือง, ตัว CEO, วัฒนธรรมองค์กร ต้องตรวจเอง (scuttlebutt) ตามที่ Combs แนะนำ")
+
+
 def cmd_check(cfg, a):
     from wbot.broker import from_env
     b = from_env(cfg, live=False)
@@ -190,6 +228,8 @@ def main():
     b.add_argument("--capital", type=float, help="เงินต้นที่ใช้ทดสอบ (ทับค่าใน config)")
     sc = sub.add_parser("screen")
     sc.add_argument("--symbols", nargs="*")
+    q = sub.add_parser("quality")
+    q.add_argument("--symbols", nargs="*")
     sub.add_parser("scan")
     sub.add_parser("check")
     pv = sub.add_parser("preview")
@@ -199,7 +239,7 @@ def main():
     r.add_argument("--live", action="store_true")
     a = ap.parse_args()
     cfg = load_cfg(a.config)
-    {"backtest": cmd_backtest, "scan": cmd_scan, "screen": cmd_screen, "check": cmd_check, "preview": cmd_preview, "run": cmd_run}[a.cmd](cfg, a)
+    {"backtest": cmd_backtest, "scan": cmd_scan, "screen": cmd_screen, "quality": cmd_quality, "check": cmd_check, "preview": cmd_preview, "run": cmd_run}[a.cmd](cfg, a)
 
 
 if __name__ == "__main__":

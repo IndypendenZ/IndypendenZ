@@ -83,6 +83,42 @@ backtest:
   benchmark: SPY
 
 # กรองพื้นฐานก่อนเข้าซื้อจริง (ข้อมูลงบล่าสุดจาก Yahoo)
+# คัดหุ้นตาม 3 หลักของ Todd Combs (บทนำ Security Analysis): ธุรกิจดี + ผู้บริหารดี + ราคาถูกต้อง
+# ใช้งบ 10-K ย้อน 10 ปีจาก SEC (ฟรี) · ดูผลทั้ง watchlist: python wb.py quality
+# หุ้นที่ไม่ได้ยื่น 10-K (เช่น TSM, ASML) จะใช้เกณฑ์ fundamentals (Yahoo) ด้านล่างแทน
+quality:
+  enabled: true
+  on_error: allow
+  rules:
+    years: 10
+    min_years: 5
+    # 1) ธุรกิจที่ดี
+    min_roic_median: 0.12       # ผลตอบแทนต่อเงินทุน (มัธยฐาน 10 ปี)
+    min_roe_median: 0.12
+    max_equity_multiplier: 5.0  # DuPont: ROE ต้องไม่ได้มาจากการกู้
+    max_opm_cv: 0.5             # อัตรากำไรต้องเสถียร
+    min_fcf_conversion: 0.7     # กำไรต้องเป็นเงินสดจริง (owner earnings ไม่ใช่ EBITDA)
+    max_capex_to_cfo: 0.6       # ธุรกิจที่ไม่ต้องลงทุนหนัก
+    max_debt_growth_vs_profit: 0.7
+    max_net_debt_to_fcf: 4.0
+    min_profitable_years: 0.8
+    # 2) ผู้บริหารที่ดี (การจัดสรรทุน)
+    max_share_cagr: 0.02        # ไม่ออกหุ้นเพิ่มจนเจือจาง
+    max_sbc_to_revenue: 0.12
+    min_incremental_roic: 0.08
+    # 3) ราคาที่ถูกต้อง (DCF จาก owner earnings)
+    discount_rate: 0.10
+    terminal_growth: 0.03
+    max_growth: 0.15
+    growth_haircut: 0.7
+    min_margin_of_safety: -0.30
+    min_owner_yield: 0.025
+    # เกณฑ์ผ่าน (คะแนนแต่ละข้อ 0-100)
+    min_business_score: 70
+    min_management_score: 50
+    min_price_score: 50
+    price_mode: warn            # warn = ราคาแพงแค่เตือนใน log · block = ไม่เข้า (backtest แย่ลงมาก ดู README)
+
 fundamentals:
   enabled: true
   on_error: allow           # allow = ดึงงบไม่ได้ก็ให้ผ่าน, block = ไม่เข้า

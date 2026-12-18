@@ -72,6 +72,43 @@ def _idx_after(pr: Prepared, date_str: str) -> int | None:
     return i if i < pr.n else None
 
 
+def _fundamental_gate(cfg, sym, price, log) -> bool:
+    """คัดพื้นฐานก่อนเข้า: 1) หลัก Todd Combs จากงบ 10 ปี (SEC)  2) ถ้าใช้ไม่ได้ (เช่นหุ้นต่างประเทศ) ใช้งบล่าสุดจาก Yahoo"""
+    qcfg = cfg.get("quality") or {}
+    fcfg = cfg.get("fundamentals") or {}
+    if qcfg.get("enabled"):
+        try:
+            from .quality import check_cached
+            ok, why, r = check_cached(sym, qcfg.get("rules"), price=price)
+            tag = f"Combs: ธุรกิจ {r['business']} ผบห. {r['management']} ราคา {r['price']}"
+            if not ok:
+                log(f"{sym}: มีสัญญาณแต่ไม่ผ่าน {tag} ({'; '.join(why)}) -> ข้าม")
+                return False
+            log(f"{sym}: ผ่าน {tag}" + (f" · เตือน: {'; '.join(why)}" if why else ""))
+            return True
+        except Exception as e:  # noqa: BLE001
+            if not fcfg.get("enabled"):
+                if qcfg.get("on_error", "allow") == "block":
+                    log(f"{sym}: เช็กงบ SEC ไม่ได้ ({e}) -> ข้าม")
+                    return False
+                log(f"[warn] {sym}: เช็กงบ SEC ไม่ได้ ({e}) -> ให้ผ่าน")
+                return True
+            log(f"[info] {sym}: เช็กงบ SEC ไม่ได้ ({e}) -> ใช้เกณฑ์ Yahoo แทน")
+    if fcfg.get("enabled"):
+        try:
+            from .fundamentals import check_cached as fc
+            ok, why, _ = fc(sym, fcfg.get("rules"))
+            if not ok:
+                log(f"{sym}: มีสัญญาณแต่ไม่ผ่านพื้นฐาน ({', '.join(why)}) -> ข้าม")
+                return False
+        except Exception as e:  # noqa: BLE001
+            if fcfg.get("on_error", "allow") == "block":
+                log(f"{sym}: เช็กพื้นฐานไม่ได้ ({e}) -> ข้าม")
+                return False
+            log(f"[warn] {sym}: เช็กพื้นฐานไม่ได้ ({e}) -> ให้ผ่าน")
+    return True
+
+
 def run(cfg: dict, live: bool = False, broker=None):
     p = Params.from_dict(cfg.get("strategy"))
     pf = cfg.get("portfolio", {})
@@ -247,23 +284,12 @@ def run(cfg: dict, live: bool = False, broker=None):
                 capital = eq
         except Exception as e:  # noqa: BLE001
             log(f"[warn] อ่านมูลค่าพอร์ตไม่ได้ ใช้ capital_usd แทน: {e}")
-    fcfg = cfg.get("fundamentals", {})
     for mom, sym, t, stop0, inf in cands:
         if slots <= 0:
             log(f"{sym}: มีสัญญาณแต่พอร์ตเต็ม ({pf.get('max_positions')} ตัว)")
             continue
-        if fcfg.get("enabled"):
-            try:
-                from .fundamentals import check_cached
-                ok, why, _ = check_cached(sym, fcfg.get("rules"))
-                if not ok:
-                    log(f"{sym}: มีสัญญาณแต่ไม่ผ่านพื้นฐาน ({', '.join(why)}) -> ข้าม")
-                    continue
-            except Exception as e:  # noqa: BLE001
-                if fcfg.get("on_error", "allow") == "block":
-                    log(f"{sym}: เช็กพื้นฐานไม่ได้ ({e}) -> ข้าม")
-                    continue
-                log(f"[warn] {sym}: เช็กพื้นฐานไม่ได้ ({e}) -> ให้ผ่าน")
+        if not _fundamental_gate(cfg, sym, prep[sym].c[t], log):
+            continue
         pr = prep[sym]
         limit = round(pr.c[t] * (1 + float(pf.get("max_gap", 0.03))), 2)
         risk_ps = limit - stop0
