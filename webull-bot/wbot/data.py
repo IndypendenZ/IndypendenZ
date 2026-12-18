@@ -39,7 +39,9 @@ def yahoo_daily(symbol: str, retries: int = 4) -> pd.DataFrame:
     last_err = None
     for attempt in range(retries):
         s, crumb = _yahoo_session(force=attempt > 0)
-        params = {"range": "max", "interval": "1d", "events": "div,splits", "includeAdjustedClose": "true"}
+        # ใช้ period1/period2 แทน range=max: Yahoo เปลี่ยนให้ range=max คืนแท่งรายไตรมาส แม้ขอ interval=1d
+        params = {"period1": "-2208988800", "period2": str(int(time.time()) + 86400), "interval": "1d",
+                  "events": "div,splits", "includeAdjustedClose": "true"}
         if crumb:
             params["crumb"] = crumb
         host = "query2" if attempt % 2 else "query1"
@@ -68,6 +70,9 @@ def yahoo_daily(symbol: str, retries: int = 4) -> pd.DataFrame:
                     df[col] = df[col] * f
             df = df[~df.index.duplicated(keep="last")]
             df.index.name = "Date"
+            gap = df.index.to_series().diff().dt.days.median()
+            if len(df) > 30 and gap > 4:
+                raise ValueError(f"Yahoo ส่งแท่งที่ไม่ใช่รายวัน (ห่างกัน ~{gap:.0f} วัน)")
             return df
         except (requests.RequestException, KeyError, IndexError, TypeError, ValueError) as e:
             last_err = str(e)
@@ -94,6 +99,11 @@ def read_csv(path: Path) -> pd.DataFrame:
     return df[~df.index.duplicated(keep="last")]
 
 
+def _is_daily(df: pd.DataFrame) -> bool:
+    """แคชเก่าที่ได้แท่งรายไตรมาส (จาก range=max) ห้ามใช้"""
+    return len(df) < 30 or df.index.to_series().diff().dt.days.median() <= 4
+
+
 def load(symbol: str, data_dir: str | None = None, cache_dir: str = "data_cache",
          max_age_hours: float = 12.0, refresh: bool = False) -> pd.DataFrame:
     if data_dir:
@@ -105,11 +115,13 @@ def load(symbol: str, data_dir: str | None = None, cache_dir: str = "data_cache"
     cache.mkdir(parents=True, exist_ok=True)
     p = cache / f"{symbol}.csv"
     if p.exists() and not refresh and (time.time() - p.stat().st_mtime) < max_age_hours * 3600:
-        return read_csv(p)
+        df = read_csv(p)
+        if _is_daily(df):
+            return df
     try:
         df = yahoo_daily(symbol)
     except RuntimeError:
-        if p.exists():
+        if p.exists() and _is_daily(read_csv(p)):
             print(f"[warn] ใช้ข้อมูลแคชเก่าของ {symbol}")
             return read_csv(p)
         raise
